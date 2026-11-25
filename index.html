@@ -562,7 +562,7 @@
 
   <p class="off-note hidden" id="offNote"></p>
 
-  <p class="foot">Haftalık toplam görevler herkeste eşitlenir · Tahan yoksa Kesim Arabası o gün çalışan bir çırağa verilir</p>
+  <p class="foot">Haftalık toplam görevler o hafta çalışanlar arasında eşitlenir · Tahan yoksa Kesim Arabası o gün çalışan bir çırağa verilir</p>
 
 </div>
 
@@ -571,9 +571,9 @@
    1) VERİLER
    ========================================================= */
 
+/* Ezel işten ayrıldığı için listeden tamamen çıkarıldı. */
 const PEOPLE = [
   { name:'Tahan',   c:'#a8516e', c2:'#c76d8a', soft:'rgba(168,81,110,.11)' },
-  { name:'Ezel',    c:'#b8923a', c2:'#d6b25c', soft:'rgba(201,162,74,.13)' },
   { name:'Hira',    c:'#6d7f62', c2:'#8fa383', soft:'rgba(122,139,111,.13)' },
   { name:'Sofia',   c:'#a06a42', c2:'#c48e62', soft:'rgba(176,120,79,.13)' },
   { name:'Müberra', c:'#7d63a0', c2:'#9c83c0', soft:'rgba(138,111,168,.13)' },
@@ -584,7 +584,6 @@ const PEOPLE = [
 /* Normal izin günleri: 0=Pzt, 1=Sal, 2=Çar, 3=Per, 4=Cum, 5=Cmt, 6=Paz */
 const OFF_DAYS = {
   'Tahan':   [1, 4],
-  'Ezel':    [3, 4],
   'Müberra': [3, 4],
   'Irmak':   [3, 4],
   'Zeynep':  [0, 4],
@@ -594,32 +593,44 @@ const OFF_DAYS = {
 
 /* Belirli hafta için kişi izinleri (o hafta normal izinleri geçersiz kılar) */
 const WEEK_OVERRIDES = {
-  /* 9–15 Kasım 2026: Tahan Salı, Cuma, Cumartesi izinli */
+  /* 9–15 Kasım 2026 */
   '2026-11-09': {
     'Tahan': [1, 4, 5]
   },
-  /* 16–22 Kasım 2026:
-     - Tahan pazartesiden pazara kadar tüm hafta izinli
-     - Pazartesi izinlisi: Hira
-     - Salı izinlisi: Ezel (+ Sofia)
-     - Çarşamba: Müberra, Zeynep
-     - Perşembe: Irmak
-     - Cum–Paz: yalnızca Tahan izinli, herkes çalışıyor */
+
+  /* 16–22 Kasım 2026 */
   '2026-11-16': {
-    'Tahan':   [0, 1, 2, 3, 4, 5, 6],   // tüm hafta izinli
-    'Hira':    [0],                      // Pazartesi
-    'Ezel':    [1],                      // Salı
-    'Sofia':   [1],                      // Salı
-    'Müberra': [2],                      // Çarşamba
-    'Zeynep':  [2],                      // Çarşamba
-    'Irmak':   [3]                       // Perşembe
+    'Tahan':   [0, 1, 2, 3, 4, 5, 6],
+    'Hira':    [0],
+    'Sofia':   [1],
+    'Müberra': [2],
+    'Zeynep':  [2],
+    'Irmak':   [3]
+  },
+
+  /* 23–29 Kasım 2026
+     Tahan: TÜM HAFTA İZİNLİ
+     Hira: Perşembe, Cuma
+     Sofia: Perşembe, Cuma
+     Müberra: Perşembe, Cuma
+     Irmak: Perşembe, Cuma
+     Zeynep: Pazartesi, Perşembe
+     (Perşembe: Zeynep ve Hira hariç rastgele biri; Cuma: sabit Hira) */
+  '2026-11-23': {
+    'Tahan':   [0, 1, 2, 3, 4, 5, 6], // komple yok
+    'Hira':    [3, 4],
+    'Sofia':   [3, 4],
+    'Müberra': [3, 4],
+    'Irmak':   [3, 4],
+    'Zeynep':  [0, 3]
   }
 };
 
-/* Belirli hafta için özel kurallar (Cuma günü herkes gelsin gibi) */
+/* Belirli hafta için özel kurallar */
 const WEEK_SPECIAL = {
   '2026-11-09': { fridayAllWork: true },
   '2026-11-16': { fridayAllWork: true }
+  /* 23–29 Kasım Cuma artık özel mantıkla yönetiliyor. */
 };
 
 const TASKS = [
@@ -708,6 +719,26 @@ function shuffleArr(arr, seed){
   return arr;
 }
 
+/* 23–29 Kasım 2026 için özel gün seçimi:
+   - Perşembe (3): Zeynep ve Hira hariç (Tahan zaten komple izinli) rastgele biri
+   - Cuma (4): sabit Hira */
+function pickDayWorker(weekIdx, dayIdx){
+  const key = isoDate(mondayOfWeek(weekIdx));
+  if (key !== '2026-11-23') return null;
+
+  if (dayIdx === 4) return 'Hira';
+
+  if (dayIdx === 3){
+    const candidates = PEOPLE
+      .filter(p => p.name !== 'Tahan' && p.name !== 'Zeynep' && p.name !== 'Hira')
+      .map(p => p.name);
+    const rand = mulberry32(weekIdx * 97 + dayIdx * 131 + 13);
+    return candidates[Math.floor(rand() * candidates.length)];
+  }
+
+  return null;
+}
+
 const THIS_MONDAY = startOfWeek(new Date());
 const AUTO_INDEX  = Math.round((THIS_MONDAY - BASE_MONDAY) / 604800000);
 const TODAY_IDX   = (new Date().getDay() + 6) % 7;
@@ -719,12 +750,33 @@ const TODAY_IDX   = (new Date().getDay() + 6) % 7;
 function offDaysFor(name, weekIdx){
   const key = isoDate(mondayOfWeek(weekIdx));
   const ov = WEEK_OVERRIDES[key];
-  if (ov && ov[name] !== undefined) return ov[name];
-  return OFF_DAYS[name] || [];
+  let days = (ov && ov[name] !== undefined) ? ov[name] : (OFF_DAYS[name] || []);
+
+  /* 23–29 Kasım 2026 Perşembe ve Cuma:
+     yalnızca seçilen kişi çalışır, diğer herkes izinli sayılır. */
+  if (key === '2026-11-23'){
+    const thu = pickDayWorker(weekIdx, 3);
+    const fri = pickDayWorker(weekIdx, 4);
+
+    if (name === thu) days = days.filter(d => d !== 3);
+    else if (!days.includes(3)) days = [...days, 3];
+
+    if (name === fri) days = days.filter(d => d !== 4);
+    else if (!days.includes(4)) days = [...days, 4];
+  }
+
+  return days;
 }
 
 function getWorkers(dayIdx, weekIdx){
   const key = isoDate(mondayOfWeek(weekIdx));
+
+  /* 23–29 Kasım 2026 Perşembe ve Cuma: sadece seçilen kişi çalışır */
+  if (key === '2026-11-23' && (dayIdx === 3 || dayIdx === 4)){
+    const name = pickDayWorker(weekIdx, dayIdx);
+    return PEOPLE.filter(p => p.name === name);
+  }
+
   const special = WEEK_SPECIAL[key];
 
   if (dayIdx === 4){
@@ -862,13 +914,20 @@ function computeWeekPlan(weekIdx, depth){
   }
 
   const totalSlots = days.reduce((s, x) => s + x.slots, 0);
-  const N = PEOPLE.length;
+
+  /* Eşit dağılım yalnızca o hafta en az bir gün çalışanlara göre yapılır.
+     Tahan komple izinliyse hedef hesabına girmez. */
+  const activePeople = PEOPLE.filter(p =>
+    days.some(day => day.workers.some(w => w.name === p.name))
+  );
+
+  const N = activePeople.length || 1;
   const baseT = Math.floor(totalSlots / N);
   const rem = totalSlots % N;
   const rot = mod(weekIdx * 3, N);
 
   const targets = {};
-  PEOPLE.forEach((p, i) => {
+  activePeople.forEach((p, i) => {
     targets[p.name] = baseT + (mod(i - rot, N) < rem ? 1 : 0);
   });
 
