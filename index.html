@@ -562,7 +562,7 @@
 
   <p class="off-note hidden" id="offNote"></p>
 
-  <p class="foot">Haftalık toplam görevler o hafta çalışanlar arasında eşitlenir · Kesim Arabası o gün çalışan bir çırağa verilir</p>
+  <p class="foot">Görevler her gün o gün çalışanlar arasında eşit dağıtılır · Kesim Arabası o gün çalışan bir çırağa verilir</p>
 
 </div>
 
@@ -593,10 +593,6 @@ const WEEK_OVERRIDES = {};
 
 /* Belirli hafta için özel kurallar */
 const WEEK_SPECIAL = {};
-
-/* 30 Kasım – 6 Aralık 2026 haftasının Pazar günü bağımsız ve eşit dağıtılır */
-const EQUAL_SUNDAY_WEEK = '2026-11-30';
-const EQUAL_SUNDAY_DAY = 6;
 
 const TASKS = [
   'Yer Silme',
@@ -705,59 +701,7 @@ function getWorkers(dayIdx, weekIdx){
 }
 
 /* =========================================================
-   4) HAFTALIK SAYI DAĞITIMI
-   ========================================================= */
-
-function allocate(total, workers, remaining){
-  const res = {};
-  workers.forEach(w => res[w.name] = 0);
-  let left = total;
-  if (left <= 0 || workers.length === 0) return res;
-
-  const caps = workers.map(w => Math.max(0, remaining[w.name] || 0));
-  const sumCaps = caps.reduce((a, b) => a + b, 0);
-
-  if (sumCaps > 0){
-    const items = workers.map((w, i) => {
-      const exact = Math.min(caps[i], left * caps[i] / sumCaps);
-      const fl = Math.floor(exact);
-      return { name: w.name, fl, frac: exact - fl, capLeft: caps[i] - fl };
-    });
-
-    let assigned = 0;
-    items.forEach(it => { res[it.name] = it.fl; assigned += it.fl; });
-    left -= assigned;
-
-    items.sort((a, b) => b.frac - a.frac);
-    let progressed = true;
-    while (left > 0 && progressed){
-      progressed = false;
-      for (const it of items){
-        if (left <= 0) break;
-        if (it.capLeft > 0){
-          res[it.name] += 1;
-          it.capLeft -= 1;
-          left -= 1;
-          progressed = true;
-        }
-      }
-    }
-  }
-
-  if (left > 0){
-    let i = 0;
-    while (left > 0){
-      res[workers[i % workers.length].name] += 1;
-      left -= 1;
-      i++;
-    }
-  }
-
-  return res;
-}
-
-/* =========================================================
-   5) GÜN İÇİN GÖREV ATAMASI (tekrar önleyici)
+   4) GÜN İÇİN GÖREV ATAMASI (tekrar önleyici)
    ========================================================= */
 
 function assignTasksForDay(weekIdx, dayIdx, day, counts, hist){
@@ -811,13 +755,10 @@ function assignTasksForDay(weekIdx, dayIdx, day, counts, hist){
 }
 
 /* =========================================================
-   6) HAFTALIK PLAN
+   5) HAFTALIK PLAN (her gün kendi içinde eşit)
    ========================================================= */
 
 function computeWeekPlan(weekIdx, depth){
-  const weekKey = isoDate(mondayOfWeek(weekIdx));
-  const equalSunday = weekKey === EQUAL_SUNDAY_WEEK;
-
   const days = [];
   for (let d = 0; d < 7; d++) {
     const workers = getWorkers(d, weekIdx);
@@ -831,75 +772,25 @@ function computeWeekPlan(weekIdx, depth){
     days.push({ dayIdx: d, workers, slots, kesimOwner });
   }
 
-  /* 30 Kasım – 6 Aralık 2026 Pazar günü haftalık dengeye dahil edilmez */
-  const totalSlots = days.reduce((s, x) =>
-    s + ((equalSunday && x.dayIdx === EQUAL_SUNDAY_DAY) ? 0 : x.slots), 0
-  );
+  /* Her gün, o gün çalışanlar arasında eşit dağıtılır.
+     Zeynep Perşembe tek başına olduğu için tüm görevleri alır;
+     diğer günlerde herkesle aynı sayıda görev alır. */
+  const countsPerDay = days.map(day => {
+    const counts = {};
+    const n = day.workers.length;
+    if (!n) return counts;
 
-  const activePeople = PEOPLE.filter(p =>
-    days.some((day, idx) =>
-      !(equalSunday && idx === EQUAL_SUNDAY_DAY) &&
-      day.workers.some(w => w.name === p.name)
-    )
-  );
+    const slots = day.slots;
+    const base = Math.floor(slots / n);
+    const extra = slots % n;
+    const rot = mod(weekIdx + day.dayIdx, n);
 
-  const N = activePeople.length || 1;
-  const baseT = Math.floor(totalSlots / N);
-  const rem = totalSlots % N;
-  const rot = mod(weekIdx * 3, N);
-
-  const targets = {};
-  activePeople.forEach((p, i) => {
-    targets[p.name] = baseT + (mod(i - rot, N) < rem ? 1 : 0);
-  });
-
-  const order = days
-    .map((x, i) => i)
-    .filter(i =>
-      days[i].workers.length > 0 &&
-      !(equalSunday && i === EQUAL_SUNDAY_DAY)
-    )
-    .sort((a, b) => days[a].workers.length - days[b].workers.length || a - b);
-
-  const countsPerDay = days.map(() => ({}));
-  const remaining = { ...targets };
-
-  for (const d of order){
-    const day = days[d];
-    let total = day.slots;
-
-    if (day.kesimOwner){
-      countsPerDay[d][day.kesimOwner] = 1;
-      remaining[day.kesimOwner] -= 1;
-      total -= 1;
-    }
-
-    const alloc = allocate(total, day.workers, remaining);
-
-    day.workers.forEach(w => {
-      countsPerDay[d][w.name] = (countsPerDay[d][w.name] || 0) + alloc[w.name];
-      remaining[w.name] -= alloc[w.name];
+    day.workers.forEach((w, i) => {
+      counts[w.name] = base + (mod(i - rot, n) < extra ? 1 : 0);
     });
-  }
 
-  /* 30 Kasım – 6 Aralık 2026 Pazar: diğer günlerden bağımsız eşit dağıtım */
-  if (equalSunday){
-    const sd = days[EQUAL_SUNDAY_DAY];
-    const n = sd.workers.length;
-    const c = {};
-
-    if (n > 0){
-      const slots = sd.slots;
-      const base = Math.floor(slots / n);
-      const extra = slots % n;
-
-      sd.workers.forEach((w, i) => {
-        c[w.name] = base + (i < extra ? 1 : 0);
-      });
-    }
-
-    countsPerDay[EQUAL_SUNDAY_DAY] = c;
-  }
+    return counts;
+  });
 
   let prevPlan = null;
   if (depth > 0){
@@ -931,14 +822,14 @@ function getWeekPlan(weekIdx){
 }
 
 /* =========================================================
-   7) DURUM
+   6) DURUM
    ========================================================= */
 
 let offset    = 0;
 let activeDay = TODAY_IDX;
 
 /* =========================================================
-   8) ÇİZİM
+   7) ÇİZİM
    ========================================================= */
 
 const $grid     = document.getElementById('grid');
@@ -1134,7 +1025,7 @@ function render(){
 }
 
 /* =========================================================
-   9) OLAYLAR
+   8) OLAYLAR
    ========================================================= */
 
 function goPrevWeek(){ offset -= 1; render(); }
