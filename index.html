@@ -562,7 +562,7 @@
 
   <p class="off-note hidden" id="offNote"></p>
 
-  <p class="foot">Haftalık toplam görevler o hafta çalışanlar arasında eşitlenir · Tahan yoksa Kesim Arabası o gün çalışan bir çırağa verilir</p>
+  <p class="foot">Haftalık toplam görevler o hafta çalışanlar arasında eşitlenir · Kesim Arabası o gün çalışan bir çırağa verilir</p>
 
 </div>
 
@@ -571,9 +571,7 @@
    1) VERİLER
    ========================================================= */
 
-/* Ezel işten ayrıldığı için listeden tamamen çıkarıldı. */
 const PEOPLE = [
-  { name:'Tahan',   c:'#a8516e', c2:'#c76d8a', soft:'rgba(168,81,110,.11)' },
   { name:'Hira',    c:'#6d7f62', c2:'#8fa383', soft:'rgba(122,139,111,.13)' },
   { name:'Sofia',   c:'#a06a42', c2:'#c48e62', soft:'rgba(176,120,79,.13)' },
   { name:'Müberra', c:'#7d63a0', c2:'#9c83c0', soft:'rgba(138,111,168,.13)' },
@@ -583,55 +581,22 @@ const PEOPLE = [
 
 /* Normal izin günleri: 0=Pzt, 1=Sal, 2=Çar, 3=Per, 4=Cum, 5=Cmt, 6=Paz */
 const OFF_DAYS = {
-  'Tahan':   [1, 4],
   'Müberra': [3, 4],
   'Irmak':   [3, 4],
-  'Zeynep':  [0, 4],
+  'Sofia':   [3, 4],
   'Hira':    [3, 4],
-  'Sofia':   [3, 4]
+  'Zeynep':  [0, 4]
 };
 
 /* Belirli hafta için kişi izinleri (o hafta normal izinleri geçersiz kılar) */
-const WEEK_OVERRIDES = {
-  /* 9–15 Kasım 2026 */
-  '2026-11-09': {
-    'Tahan': [1, 4, 5]
-  },
-
-  /* 16–22 Kasım 2026 */
-  '2026-11-16': {
-    'Tahan':   [0, 1, 2, 3, 4, 5, 6],
-    'Hira':    [0],
-    'Sofia':   [1],
-    'Müberra': [2],
-    'Zeynep':  [2],
-    'Irmak':   [3]
-  },
-
-  /* 23–29 Kasım 2026
-     Tahan: TÜM HAFTA İZİNLİ
-     Hira: Perşembe, Cuma
-     Sofia: Perşembe, Cuma
-     Müberra: Perşembe, Cuma
-     Irmak: Perşembe, Cuma
-     Zeynep: Pazartesi, Perşembe
-     (Perşembe: Zeynep ve Hira hariç rastgele biri; Cuma: sabit Hira) */
-  '2026-11-23': {
-    'Tahan':   [0, 1, 2, 3, 4, 5, 6], // komple yok
-    'Hira':    [3, 4],
-    'Sofia':   [3, 4],
-    'Müberra': [3, 4],
-    'Irmak':   [3, 4],
-    'Zeynep':  [0, 3]
-  }
-};
+const WEEK_OVERRIDES = {};
 
 /* Belirli hafta için özel kurallar */
-const WEEK_SPECIAL = {
-  '2026-11-09': { fridayAllWork: true },
-  '2026-11-16': { fridayAllWork: true }
-  /* 23–29 Kasım Cuma artık özel mantıkla yönetiliyor. */
-};
+const WEEK_SPECIAL = {};
+
+/* 30 Kasım – 6 Aralık 2026 haftasının Pazar günü bağımsız ve eşit dağıtılır */
+const EQUAL_SUNDAY_WEEK = '2026-11-30';
+const EQUAL_SUNDAY_DAY = 6;
 
 const TASKS = [
   'Yer Silme',
@@ -664,8 +629,7 @@ const ICONS = {
   "Semih Bey'in Odası":'🚪','Kesim Arabası Temizliği':'✂️'
 };
 
-const FIXED_TASK  = 'Kesim Arabası Temizliği';
-const FIXED_OWNER = 'Tahan';
+const FIXED_TASK = 'Kesim Arabası Temizliği';
 const BASE_MONDAY = new Date(2024, 0, 1);
 
 const DAY_SHORT = ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
@@ -719,26 +683,6 @@ function shuffleArr(arr, seed){
   return arr;
 }
 
-/* 23–29 Kasım 2026 için özel gün seçimi:
-   - Perşembe (3): Zeynep ve Hira hariç (Tahan zaten komple izinli) rastgele biri
-   - Cuma (4): sabit Hira */
-function pickDayWorker(weekIdx, dayIdx){
-  const key = isoDate(mondayOfWeek(weekIdx));
-  if (key !== '2026-11-23') return null;
-
-  if (dayIdx === 4) return 'Hira';
-
-  if (dayIdx === 3){
-    const candidates = PEOPLE
-      .filter(p => p.name !== 'Tahan' && p.name !== 'Zeynep' && p.name !== 'Hira')
-      .map(p => p.name);
-    const rand = mulberry32(weekIdx * 97 + dayIdx * 131 + 13);
-    return candidates[Math.floor(rand() * candidates.length)];
-  }
-
-  return null;
-}
-
 const THIS_MONDAY = startOfWeek(new Date());
 const AUTO_INDEX  = Math.round((THIS_MONDAY - BASE_MONDAY) / 604800000);
 const TODAY_IDX   = (new Date().getDay() + 6) % 7;
@@ -750,41 +694,13 @@ const TODAY_IDX   = (new Date().getDay() + 6) % 7;
 function offDaysFor(name, weekIdx){
   const key = isoDate(mondayOfWeek(weekIdx));
   const ov = WEEK_OVERRIDES[key];
-  let days = (ov && ov[name] !== undefined) ? ov[name] : (OFF_DAYS[name] || []);
-
-  /* 23–29 Kasım 2026 Perşembe ve Cuma:
-     yalnızca seçilen kişi çalışır, diğer herkes izinli sayılır. */
-  if (key === '2026-11-23'){
-    const thu = pickDayWorker(weekIdx, 3);
-    const fri = pickDayWorker(weekIdx, 4);
-
-    if (name === thu) days = days.filter(d => d !== 3);
-    else if (!days.includes(3)) days = [...days, 3];
-
-    if (name === fri) days = days.filter(d => d !== 4);
-    else if (!days.includes(4)) days = [...days, 4];
-  }
-
-  return days;
+  return (ov && ov[name] !== undefined) ? ov[name] : (OFF_DAYS[name] || []);
 }
 
 function getWorkers(dayIdx, weekIdx){
-  const key = isoDate(mondayOfWeek(weekIdx));
+  /* Cuma günü kimse çalışmıyor */
+  if (dayIdx === 4) return [];
 
-  /* 23–29 Kasım 2026 Perşembe ve Cuma: sadece seçilen kişi çalışır */
-  if (key === '2026-11-23' && (dayIdx === 3 || dayIdx === 4)){
-    const name = pickDayWorker(weekIdx, dayIdx);
-    return PEOPLE.filter(p => p.name === name);
-  }
-
-  const special = WEEK_SPECIAL[key];
-
-  if (dayIdx === 4){
-    if (special && special.fridayAllWork){
-      return PEOPLE.filter(p => !offDaysFor(p.name, weekIdx).includes(4));
-    }
-    return [ PEOPLE[mod(weekIdx, PEOPLE.length)] ];
-  }
   return PEOPLE.filter(p => !offDaysFor(p.name, weekIdx).includes(dayIdx));
 }
 
@@ -899,26 +815,32 @@ function assignTasksForDay(weekIdx, dayIdx, day, counts, hist){
    ========================================================= */
 
 function computeWeekPlan(weekIdx, depth){
+  const weekKey = isoDate(mondayOfWeek(weekIdx));
+  const equalSunday = weekKey === EQUAL_SUNDAY_WEEK;
+
   const days = [];
-  for (let d = 0; d < 7; d++){
+  for (let d = 0; d < 7; d++) {
     const workers = getWorkers(d, weekIdx);
     const slots = workers.length ? TASKS.length + 1 : 0;
 
     let kesimOwner = null;
     if (workers.length){
-      if (workers.some(w => w.name === FIXED_OWNER)) kesimOwner = FIXED_OWNER;
-      else kesimOwner = workers[mod(weekIdx * 7 + d * 3 + 1, workers.length)].name;
+      kesimOwner = workers[mod(weekIdx * 7 + d * 3 + 1, workers.length)].name;
     }
 
     days.push({ dayIdx: d, workers, slots, kesimOwner });
   }
 
-  const totalSlots = days.reduce((s, x) => s + x.slots, 0);
+  /* 30 Kasım – 6 Aralık 2026 Pazar günü haftalık dengeye dahil edilmez */
+  const totalSlots = days.reduce((s, x) =>
+    s + ((equalSunday && x.dayIdx === EQUAL_SUNDAY_DAY) ? 0 : x.slots), 0
+  );
 
-  /* Eşit dağılım yalnızca o hafta en az bir gün çalışanlara göre yapılır.
-     Tahan komple izinliyse hedef hesabına girmez. */
   const activePeople = PEOPLE.filter(p =>
-    days.some(day => day.workers.some(w => w.name === p.name))
+    days.some((day, idx) =>
+      !(equalSunday && idx === EQUAL_SUNDAY_DAY) &&
+      day.workers.some(w => w.name === p.name)
+    )
   );
 
   const N = activePeople.length || 1;
@@ -933,7 +855,10 @@ function computeWeekPlan(weekIdx, depth){
 
   const order = days
     .map((x, i) => i)
-    .filter(i => days[i].workers.length > 0)
+    .filter(i =>
+      days[i].workers.length > 0 &&
+      !(equalSunday && i === EQUAL_SUNDAY_DAY)
+    )
     .sort((a, b) => days[a].workers.length - days[b].workers.length || a - b);
 
   const countsPerDay = days.map(() => ({}));
@@ -955,6 +880,25 @@ function computeWeekPlan(weekIdx, depth){
       countsPerDay[d][w.name] = (countsPerDay[d][w.name] || 0) + alloc[w.name];
       remaining[w.name] -= alloc[w.name];
     });
+  }
+
+  /* 30 Kasım – 6 Aralık 2026 Pazar: diğer günlerden bağımsız eşit dağıtım */
+  if (equalSunday){
+    const sd = days[EQUAL_SUNDAY_DAY];
+    const n = sd.workers.length;
+    const c = {};
+
+    if (n > 0){
+      const slots = sd.slots;
+      const base = Math.floor(slots / n);
+      const extra = slots % n;
+
+      sd.workers.forEach((w, i) => {
+        c[w.name] = base + (i < extra ? 1 : 0);
+      });
+    }
+
+    countsPerDay[EQUAL_SUNDAY_DAY] = c;
   }
 
   let prevPlan = null;
@@ -1014,7 +958,7 @@ function currentMonday(){
 function renderDayTabs(weekPlan){
   $days.innerHTML = '';
 
-  for (let d = 0; d < 7; d++){
+  for (let d = 0; d < 7; d++) {
     const count = weekPlan[d].workers.length;
 
     const btn = document.createElement('button');
@@ -1061,8 +1005,6 @@ function renderCards(monday){
 
   let meta;
   if (dayPlan.workers.length === 0) meta = 'Tüm çıraklar izinli';
-  else if (activeDay === 4 && dayPlan.workers.length === 1)
-    meta = `Cuma nöbetçisi · ${dayPlan.slots} görev`;
   else if (dayPlan.workers.length === PEOPLE.length)
     meta = `Tüm çıraklar çalışıyor · ${dayPlan.slots} görev`;
   else
@@ -1149,34 +1091,9 @@ function renderCards(monday){
     $grid.appendChild(card);
   });
 
-  /* İzinli / nöbet notu */
-  if (activeDay === 4){
-    if (dayPlan.workers.length === 1){
-      $offNote.classList.remove('hidden');
-      $offNote.innerHTML =
-        `<span class="off-icon">🌟</span><span>Cuma nöbetçisi: <b>${dayPlan.workers[0].name}</b></span>` +
-        `<span class="off-sep">·</span><span class="off-sub">Diğer çıraklar izinli</span>`;
-    } else {
-      const offPeople = PEOPLE.filter(p => offDaysFor(p.name, weekIdx).includes(4));
-      if (offPeople.length === 0){
-        $offNote.classList.add('hidden');
-        $offNote.innerHTML = '';
-      } else {
-        const names = offPeople.map(p => p.name).join(', ');
-        let html = `<span class="off-icon">🌙</span><span>İzinli: <b>${names}</b></span>`;
-        if (dayPlan.kesimOwner && dayPlan.kesimOwner !== FIXED_OWNER){
-          html += `<span class="off-sep">·</span><span class="off-sub">Kesim Arabası: <b>${dayPlan.kesimOwner}</b></span>`;
-        }
-        $offNote.classList.remove('hidden');
-        $offNote.innerHTML = html;
-      }
-    }
-    return;
-  }
-
   const offPeople = PEOPLE.filter(p => offDaysFor(p.name, weekIdx).includes(activeDay));
 
-  if (offPeople.length === 0 && !(dayPlan.kesimOwner && dayPlan.kesimOwner !== FIXED_OWNER)){
+  if (offPeople.length === 0 && !dayPlan.kesimOwner){
     $offNote.classList.add('hidden');
     $offNote.innerHTML = '';
   } else {
@@ -1188,7 +1105,7 @@ function renderCards(monday){
       html += `<span class="off-icon">🌙</span><span>İzinli: <b>${names}</b></span>`;
     }
 
-    if (dayPlan.kesimOwner && dayPlan.kesimOwner !== FIXED_OWNER){
+    if (dayPlan.kesimOwner){
       if (html) html += `<span class="off-sep">·</span>`;
       html += `<span class="off-sub">Kesim Arabası: <b>${dayPlan.kesimOwner}</b></span>`;
     }
