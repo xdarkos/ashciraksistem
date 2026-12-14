@@ -576,20 +576,27 @@ const PEOPLE = [
   { name:'Sofia',   c:'#a06a42', c2:'#c48e62', soft:'rgba(176,120,79,.13)' },
   { name:'Müberra', c:'#7d63a0', c2:'#9c83c0', soft:'rgba(138,111,168,.13)' },
   { name:'Irmak',   c:'#338580', c2:'#57a8a3', soft:'rgba(63,143,138,.13)' },
-  { name:'Zeynep',  c:'#a85252', c2:'#c87272', soft:'rgba(184,92,92,.13)' }
+  { name:'Zeynep',  c:'#a85252', c2:'#c87272', soft:'rgba(184,92,92,.13)' },
+  { name:'Tahan',   c:'#5b6fb0', c2:'#7f93d1', soft:'rgba(91,111,176,.13)' }
 ];
 
 /* Normal izin günleri: 0=Pzt, 1=Sal, 2=Çar, 3=Per, 4=Cum, 5=Cmt, 6=Paz */
 const OFF_DAYS = {
-  'Müberra': [3, 4],
-  'Irmak':   [3, 4],
-  'Sofia':   [3, 4],
-  'Hira':    [3, 4],
-  'Zeynep':  [0, 4]
+  'Müberra': [3, 4], /* Perşembe, Cuma */
+  'Irmak':   [3, 4], /* Perşembe, Cuma */
+  'Sofia':   [3, 4], /* Perşembe, Cuma */
+  'Hira':    [1, 4], /* Salı, Cuma */
+  'Zeynep':  [0, 4], /* Pazartesi, Cuma */
+  'Tahan':   [1, 4]  /* Salı, Cuma */
 };
 
 /* Belirli hafta için kişi izinleri (o hafta normal izinleri geçersiz kılar) */
-const WEEK_OVERRIDES = {};
+const WEEK_OVERRIDES = {
+  /* 14 Aralık – 20 Aralık 2026 haftası */
+  '2026-12-14': {
+    'Zeynep': [1, 4] /* Bu hafta Salı ve Cuma izinli */
+  }
+};
 
 /* Belirli hafta için özel kurallar */
 const WEEK_SPECIAL = {};
@@ -772,9 +779,7 @@ function computeWeekPlan(weekIdx, depth){
     days.push({ dayIdx: d, workers, slots, kesimOwner });
   }
 
-  /* Her gün, o gün çalışanlar arasında eşit dağıtılır.
-     Zeynep Perşembe tek başına olduğu için tüm görevleri alır;
-     diğer günlerde herkesle aynı sayıda görev alır. */
+  /* Her gün, o gün çalışanlar arasında eşit dağıtılır. */
   const countsPerDay = days.map(day => {
     const counts = {};
     const n = day.workers.length;
